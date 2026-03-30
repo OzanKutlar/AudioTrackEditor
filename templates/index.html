@@ -1,0 +1,1640 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Interview Player</title>
+    <meta name="description" content="Load, mix, and export two audio tracks with per-section volume control.">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+        :root {
+            --bg-primary: #0a0e1a;
+            --bg-secondary: #111827;
+            --bg-card: rgba(17, 24, 39, 0.7);
+            --bg-glass: rgba(255, 255, 255, 0.04);
+            --border: rgba(255, 255, 255, 0.08);
+            --border-hover: rgba(255, 255, 255, 0.15);
+            --text-primary: #f1f5f9;
+            --text-secondary: #94a3b8;
+            --text-dim: #64748b;
+            --accent-cyan: #22d3ee;
+            --accent-purple: #a78bfa;
+            --accent-pink: #f472b6;
+            --accent-green: #34d399;
+            --track-a: #22d3ee;
+            --track-a-bg: rgba(34, 211, 238, 0.12);
+            --track-a-dim: rgba(34, 211, 238, 0.4);
+            --track-b: #a78bfa;
+            --track-b-bg: rgba(167, 139, 250, 0.12);
+            --track-b-dim: rgba(167, 139, 250, 0.4);
+            --danger: #ef4444;
+            --radius: 12px;
+            --radius-sm: 8px;
+            --shadow: 0 4px 24px rgba(0, 0, 0, 0.4);
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* Background gradient orbs */
+        body::before, body::after {
+            content: '';
+            position: fixed;
+            border-radius: 50%;
+            filter: blur(120px);
+            opacity: 0.15;
+            pointer-events: none;
+            z-index: 0;
+        }
+        body::before {
+            width: 600px; height: 600px;
+            background: var(--accent-cyan);
+            top: -200px; left: -100px;
+        }
+        body::after {
+            width: 500px; height: 500px;
+            background: var(--accent-purple);
+            bottom: -150px; right: -100px;
+        }
+
+        .app {
+            position: relative;
+            z-index: 1;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 24px 20px 60px;
+        }
+
+        /* Header */
+        .header {
+            text-align: center;
+            margin-bottom: 32px;
+        }
+        .header h1 {
+            font-size: 2rem;
+            font-weight: 700;
+            background: linear-gradient(135deg, var(--accent-cyan), var(--accent-purple));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            margin-bottom: 6px;
+        }
+        .header p {
+            color: var(--text-secondary);
+            font-size: 0.9rem;
+        }
+
+        /* Cards */
+        .card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            backdrop-filter: blur(16px);
+            padding: 24px;
+            margin-bottom: 20px;
+            box-shadow: var(--shadow);
+            transition: border-color 0.2s;
+        }
+        .card:hover { border-color: var(--border-hover); }
+        .card-title {
+            font-size: 0.8rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: var(--text-secondary);
+            margin-bottom: 16px;
+        }
+
+        /* Upload area */
+        .upload-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+        }
+        .drop-zone {
+            border: 2px dashed var(--border);
+            border-radius: var(--radius-sm);
+            padding: 32px 20px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.25s ease;
+            position: relative;
+            overflow: hidden;
+        }
+        .drop-zone::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            opacity: 0;
+            transition: opacity 0.25s;
+        }
+        .drop-zone.zone-a::before { background: var(--track-a-bg); }
+        .drop-zone.zone-b::before { background: var(--track-b-bg); }
+        .drop-zone:hover::before, .drop-zone.drag-over::before { opacity: 1; }
+        .drop-zone:hover, .drop-zone.drag-over {
+            border-color: var(--text-dim);
+        }
+        .drop-zone.zone-a:hover, .drop-zone.zone-a.drag-over { border-color: var(--track-a-dim); }
+        .drop-zone.zone-b:hover, .drop-zone.zone-b.drag-over { border-color: var(--track-b-dim); }
+
+        .drop-zone .icon {
+            font-size: 2rem;
+            margin-bottom: 8px;
+            position: relative;
+        }
+        .drop-zone .label {
+            font-weight: 600;
+            font-size: 0.95rem;
+            position: relative;
+        }
+        .zone-a .label { color: var(--track-a); }
+        .zone-b .label { color: var(--track-b); }
+        .drop-zone .sublabel {
+            color: var(--text-dim);
+            font-size: 0.78rem;
+            margin-top: 4px;
+            position: relative;
+        }
+        .drop-zone .file-name {
+            margin-top: 10px;
+            font-size: 0.82rem;
+            color: var(--text-secondary);
+            position: relative;
+            word-break: break-all;
+        }
+        .drop-zone input[type="file"] { display: none; }
+
+        .drop-zone.has-file {
+            border-style: solid;
+        }
+        .zone-a.has-file { border-color: var(--track-a-dim); background: var(--track-a-bg); }
+        .zone-b.has-file { border-color: var(--track-b-dim); background: var(--track-b-bg); }
+
+        .upload-btn {
+            margin-top: 16px;
+            width: 100%;
+        }
+
+        /* Buttons */
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 10px 20px;
+            border-radius: var(--radius-sm);
+            font-family: inherit;
+            font-size: 0.85rem;
+            font-weight: 600;
+            border: none;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            outline: none;
+        }
+        .btn:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+        .btn-primary {
+            background: linear-gradient(135deg, var(--accent-cyan), var(--accent-purple));
+            color: #0a0e1a;
+        }
+        .btn-primary:hover:not(:disabled) {
+            box-shadow: 0 0 20px rgba(34, 211, 238, 0.3);
+            transform: translateY(-1px);
+        }
+        .btn-secondary {
+            background: var(--bg-glass);
+            color: var(--text-primary);
+            border: 1px solid var(--border);
+        }
+        .btn-secondary:hover:not(:disabled) {
+            background: rgba(255,255,255,0.08);
+            border-color: var(--border-hover);
+        }
+        .btn-export {
+            background: linear-gradient(135deg, var(--accent-green), var(--accent-cyan));
+            color: #0a0e1a;
+        }
+        .btn-export:hover:not(:disabled) {
+            box-shadow: 0 0 20px rgba(52, 211, 153, 0.3);
+            transform: translateY(-1px);
+        }
+        .btn-danger {
+            background: rgba(239, 68, 68, 0.15);
+            color: var(--danger);
+            border: 1px solid rgba(239, 68, 68, 0.3);
+        }
+        .btn-danger:hover:not(:disabled) {
+            background: rgba(239, 68, 68, 0.25);
+        }
+
+        /* Waveform / Timeline area */
+        .editor-section { display: none; }
+        .editor-section.visible { display: block; }
+
+        .sticky-editor {
+            position: sticky;
+            top: 20px;
+            z-index: 100;
+            margin-bottom: 20px;
+        }
+
+        .waveform-container {
+            position: relative;
+            margin-bottom: 8px;
+        }
+        .waveform-label {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 8px;
+        }
+        .waveform-label .dot {
+            width: 8px; height: 8px;
+            border-radius: 50%;
+        }
+        .waveform-label .dot.a { background: var(--track-a); }
+        .waveform-label .dot.b { background: var(--track-b); }
+        .waveform-label span {
+            font-size: 0.78rem;
+            font-weight: 600;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+        }
+
+        .waveform-wrap {
+            position: relative;
+            height: 100px;
+            background: var(--bg-glass);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            overflow-x: auto;
+            overflow-y: hidden;
+            cursor: pointer;
+        }
+        .waveform-inner {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            transform-origin: left center;
+            transition: transform 0.2s ease-out;
+            will-change: transform;
+        }
+        .waveform-inner canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Section overlay on waveforms */
+        .section-overlay {
+            position: absolute;
+            top: 0;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            align-items: flex-end;
+        }
+        .section-overlay .vol-badge {
+            font-size: 0.65rem;
+            font-weight: 700;
+            padding: 2px 5px;
+            border-radius: 4px;
+            margin: 4px;
+            color: #0a0e1a;
+        }
+
+        /* Playhead */
+        .playhead {
+            position: absolute;
+            top: 0;
+            width: 2px;
+            height: 100%;
+            background: #fff;
+            box-shadow: 0 0 6px rgba(255,255,255,0.5);
+            pointer-events: none;
+            z-index: 10;
+            transition: left 0.05s linear;
+        }
+
+        /* Timeline ruler */
+        .timeline-ruler {
+            position: relative;
+            height: 30px;
+            background: var(--bg-glass);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            margin-bottom: 16px;
+            overflow-x: auto;
+            overflow-y: hidden;
+            cursor: pointer;
+        }
+        .ruler-inner {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            transform-origin: left center;
+            transition: transform 0.2s ease-out;
+            will-change: transform;
+        }
+        .ruler-inner canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Section markers on ruler */
+        .section-marker {
+            position: absolute;
+            top: 0;
+            width: 2px;
+            height: 100%;
+            background: var(--accent-pink);
+            cursor: ew-resize;
+            z-index: 5;
+            transition: background 0.15s;
+        }
+        .section-marker:hover {
+            background: #fff;
+            box-shadow: 0 0 8px var(--accent-pink);
+        }
+        .section-marker .marker-handle {
+            position: absolute;
+            top: -2px;
+            left: -5px;
+            width: 12px;
+            height: 12px;
+            background: var(--accent-pink);
+            border: 2px solid #fff;
+            border-radius: 50%;
+            cursor: ew-resize;
+        }
+
+        /* Transport controls */
+        .transport {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-bottom: 0px;
+            padding-bottom: 12px;
+            border-bottom: 1px solid var(--border);
+        }
+        .transport-bottom {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+            padding-top: 12px;
+        }
+        .transport .time-display {
+            font-family: 'Inter', monospace;
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+            min-width: 120px;
+        }
+        .spacer { flex: 1; }
+
+        /* Sections editor */
+        .sections-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 12px;
+        }
+        .sections-header .card-title { margin-bottom: 0; }
+
+        .sections-list {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .section-row {
+            display: grid;
+            grid-template-columns: 80px 40px 1fr 1fr 36px;
+            gap: 12px;
+            align-items: center;
+            padding: 12px 16px;
+            background: var(--bg-glass);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            transition: all 0.25s;
+        }
+        .section-row.is-cut {
+            opacity: 0.45;
+            border-color: rgba(239, 68, 68, 0.3);
+        }
+        .section-row.is-cut .volume-control { pointer-events: none; opacity: 0.3; }
+        .section-row:hover { background: rgba(255,255,255,0.06); }
+        .section-time {
+            font-size: 0.75rem;
+            font-weight: 600;
+            color: var(--text-dim);
+            font-family: 'Inter', monospace;
+        }
+        .volume-control {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .volume-control .vol-label {
+            font-size: 0.72rem;
+            font-weight: 600;
+            min-width: 32px;
+            text-align: right;
+        }
+        .vol-label.a { color: var(--track-a); }
+        .vol-label.b { color: var(--track-b); }
+
+        /* Custom range sliders */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 4px;
+            border-radius: 2px;
+            outline: none;
+            cursor: pointer;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            border: 2px solid #fff;
+            cursor: pointer;
+            margin-top: -1px;
+        }
+        input[type="range"].slider-a {
+            background: linear-gradient(to right, var(--track-a), var(--track-a-dim));
+        }
+        input[type="range"].slider-a::-webkit-slider-thumb {
+            background: var(--track-a);
+        }
+        input[type="range"].slider-b {
+            background: linear-gradient(to right, var(--track-b), var(--track-b-dim));
+        }
+        input[type="range"].slider-b::-webkit-slider-thumb {
+            background: var(--track-b);
+        }
+
+        .section-delete-btn {
+            background: none;
+            border: none;
+            color: var(--text-dim);
+            cursor: pointer;
+            font-size: 1.1rem;
+            padding: 4px;
+            border-radius: 4px;
+            transition: all 0.15s;
+        }
+        .section-delete-btn:hover {
+            color: var(--danger);
+            background: rgba(239, 68, 68, 0.1);
+        }
+
+        /* Cut toggle button */
+        .cut-toggle {
+            width: 32px;
+            height: 24px;
+            border-radius: 12px;
+            border: 2px solid var(--border);
+            background: var(--bg-glass);
+            cursor: pointer;
+            position: relative;
+            transition: all 0.25s;
+        }
+        .cut-toggle::after {
+            content: '';
+            position: absolute;
+            top: 3px; left: 3px;
+            width: 14px; height: 14px;
+            border-radius: 50%;
+            background: var(--accent-green);
+            transition: all 0.25s;
+        }
+        .cut-toggle.cut::after {
+            left: 11px;
+            background: var(--danger);
+        }
+        .cut-toggle.cut {
+            border-color: rgba(239, 68, 68, 0.4);
+            background: rgba(239, 68, 68, 0.1);
+        }
+
+        /* Cut overlay on waveforms */
+        .section-overlay.cut-overlay {
+            background: repeating-linear-gradient(
+                45deg,
+                rgba(239, 68, 68, 0.08),
+                rgba(239, 68, 68, 0.08) 4px,
+                rgba(239, 68, 68, 0.02) 4px,
+                rgba(239, 68, 68, 0.02) 8px
+            ) !important;
+        }
+        .section-overlay.cut-overlay .vol-badge {
+            background: var(--danger) !important;
+        }
+
+        /* Volume display */
+        .vol-value {
+            font-size: 0.72rem;
+            color: var(--text-dim);
+            min-width: 30px;
+            text-align: right;
+            font-family: 'Inter', monospace;
+        }
+
+        /* Export section */
+        .export-section {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+        .export-status {
+            font-size: 0.82rem;
+            color: var(--text-secondary);
+        }
+
+        /* Toast notifications */
+        .toast-container {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            z-index: 1000;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .toast {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            padding: 12px 20px;
+            font-size: 0.82rem;
+            color: var(--text-primary);
+            box-shadow: var(--shadow);
+            animation: toastIn 0.3s ease, toastOut 0.3s ease 3s forwards;
+            backdrop-filter: blur(12px);
+        }
+        .toast.error { border-color: rgba(239, 68, 68, 0.4); color: #fca5a5; }
+        .toast.success { border-color: rgba(52, 211, 153, 0.4); color: #6ee7b7; }
+
+        @keyframes toastIn {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+        @keyframes toastOut {
+            from { opacity: 1; }
+            to { opacity: 0; }
+        }
+
+        /* Loading spinner */
+        .spinner {
+            display: inline-block;
+            width: 18px;
+            height: 18px;
+            border: 2px solid var(--border);
+            border-top-color: var(--accent-cyan);
+            border-radius: 50%;
+            animation: spin 0.7s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* Responsive */
+        @media (max-width: 700px) {
+            .upload-grid { grid-template-columns: 1fr; }
+            .section-row { grid-template-columns: 60px 36px 1fr 1fr 30px; gap: 8px; padding: 10px 12px; }
+        }
+
+        /* Section highlight during playback */
+        .section-row.active-section {
+            background: rgba(255, 255, 255, 0.08);
+            border-color: var(--accent-cyan);
+        }
+
+        /* Scrollbar styling */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb {
+            background: var(--border);
+            border-radius: 3px;
+        }
+    </style>
+</head>
+<body>
+    <div class="app">
+        <header class="header">
+            <h1>🎙️ Interview Player</h1>
+            <p>Load two audio tracks, adjust volumes per section, and export the final mix</p>
+        </header>
+
+        <!-- File Selection -->
+        <div class="card" id="uploadCard">
+            <div class="card-title">Load Audio Files</div>
+            <div class="upload-grid">
+                <div class="drop-zone zone-a" id="dropZoneA">
+                    <div class="icon">🎤</div>
+                    <div class="label">Track A</div>
+                    <div class="sublabel">Click to browse local files</div>
+                    <div class="file-name" id="fileNameA"></div>
+                </div>
+                <div class="drop-zone zone-b" id="dropZoneB">
+                    <div class="icon">🎧</div>
+                    <div class="label">Track B</div>
+                    <div class="sublabel">Click to browse local files</div>
+                    <div class="file-name" id="fileNameB"></div>
+                </div>
+            </div>
+            <button class="btn btn-primary upload-btn" id="loadBtn" disabled>
+                Load & Prepare Tracks
+            </button>
+        </div>
+
+        <!-- Editor Section (hidden until files loaded) -->
+        <div class="editor-section" id="editorSection">
+            <div class="sticky-editor">
+                <!-- Waveform Track A -->
+                <div class="card" style="margin-bottom:12px;">
+                    <div class="waveform-container">
+                        <div class="waveform-label">
+                            <div class="dot a"></div>
+                            <span>Track A</span>
+                            <span style="color:var(--text-dim);font-size:0.72rem;margin-left:auto" id="trackAName"></span>
+                        </div>
+                        <div class="waveform-wrap" id="waveformWrapA">
+                            <div class="waveform-inner" id="innerA">
+                                <canvas id="waveformA"></canvas>
+                                <div class="playhead" id="playheadA" style="left:0"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Timeline Ruler -->
+                    <div class="timeline-ruler" id="timelineRuler">
+                        <div class="ruler-inner" id="innerRuler">
+                            <canvas id="rulerCanvas"></canvas>
+                            <div class="playhead" id="playheadRuler" style="left:0"></div>
+                        </div>
+                    </div>
+
+                    <!-- Waveform Track B -->
+                    <div class="waveform-container">
+                        <div class="waveform-label">
+                            <div class="dot b"></div>
+                            <span>Track B</span>
+                            <span style="color:var(--text-dim);font-size:0.72rem;margin-left:auto" id="trackBName"></span>
+                        </div>
+                        <div class="waveform-wrap" id="waveformWrapB">
+                            <div class="waveform-inner" id="innerB">
+                                <canvas id="waveformB"></canvas>
+                                <div class="playhead" id="playheadB" style="left:0"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Transport Controls -->
+                <div class="card" style="margin-bottom: 0;">
+                    <div class="transport">
+                        <button class="btn btn-secondary" id="playBtn" title="Play">▶ Play</button>
+                        <button class="btn btn-secondary" id="pauseBtn" title="Pause" disabled>⏸ Pause</button>
+                        <button class="btn btn-secondary" id="stopBtn" title="Stop">⏹ Stop</button>
+                        <div class="time-display" id="timeDisplay">0:00.0 / 0:00.0</div>
+                        <div class="spacer"></div>
+                        <button class="btn btn-secondary" id="zoomOutBtn" title="Zoom Out">🔍 -</button>
+                        <button class="btn btn-secondary" id="zoomResetBtn" title="Reset Zoom">Fit</button>
+                        <button class="btn btn-secondary" id="zoomInBtn" title="Zoom In">🔍 +</button>
+                    </div>
+                    <div class="transport-bottom">
+                        <button class="btn btn-secondary" id="addMarkerBtn" title="Add section marker at playhead">✂ Add Marker</button>
+                        <div class="spacer"></div>
+                        <button class="btn btn-secondary" id="exportProjBtn" title="Save current project markers to file">💾 Export Project</button>
+                        <button class="btn btn-secondary" id="importProjBtn" title="Load project markers from file">📂 Import Project</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Sections Editor -->
+            <div class="card">
+                <div class="sections-header">
+                    <div class="card-title">Volume Sections</div>
+                    <button class="btn btn-danger" id="clearMarkersBtn" style="font-size:0.75rem;padding:6px 12px">Clear All</button>
+                </div>
+                <div class="sections-list" id="sectionsList">
+                    <!-- Populated by JS -->
+                </div>
+            </div>
+
+            <!-- Export -->
+            <div class="card">
+                <div class="card-title">Export</div>
+                <div class="export-section">
+                    <button class="btn btn-export" id="exportBtn">⬇ Export Mixed Audio</button>
+                    <div class="export-status" id="exportStatus"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="toast-container" id="toastContainer"></div>
+
+    <script>
+    (function () {
+        'use strict';
+
+        // ─── State ─────────────────────────────────────────
+        const state = {
+            pathA: null,       // local file path on disk
+            pathB: null,
+            filenameA: null,
+            filenameB: null,
+            bufferA: null,     // AudioBuffer
+            bufferB: null,
+            duration: 0,
+            markers: [],       // sorted array of time positions (seconds)
+            sections: [],      // derived from markers: [{start, end, volumeA, volumeB, cut}]
+            playing: false,
+            startTime: 0,
+            pauseOffset: 0,
+            audioCtx: null,
+            sourceA: null,
+            sourceB: null,
+            gainA: null,
+            gainB: null,
+            animFrame: null,
+            zoom: 1.0,         // Zoom level multiplier
+        };
+
+        // ─── DOM refs ──────────────────────────────────────
+        const $ = (id) => document.getElementById(id);
+        const dropZoneA = $('dropZoneA');
+        const dropZoneB = $('dropZoneB');
+        const fileNameA = $('fileNameA');
+        const fileNameB = $('fileNameB');
+        const loadBtn = $('loadBtn');
+        const editorSection = $('editorSection');
+        const waveformA = $('waveformA');
+        const waveformB = $('waveformB');
+        const waveformWrapA = $('waveformWrapA');
+        const waveformWrapB = $('waveformWrapB');
+        const innerA = $('innerA');
+        const innerB = $('innerB');
+        const innerRuler = $('innerRuler');
+        const rulerCanvas = $('rulerCanvas');
+        const timelineRuler = $('timelineRuler');
+        const playheadA = $('playheadA');
+        const playheadB = $('playheadB');
+        const playheadRuler = $('playheadRuler');
+        const playBtn = $('playBtn');
+        const pauseBtn = $('pauseBtn');
+        const stopBtn = $('stopBtn');
+        const timeDisplay = $('timeDisplay');
+        const addMarkerBtn = $('addMarkerBtn');
+        const clearMarkersBtn = $('clearMarkersBtn');
+        const sectionsList = $('sectionsList');
+        const exportBtn = $('exportBtn');
+        const exportStatus = $('exportStatus');
+        const exportProjBtn = $('exportProjBtn');
+        const importProjBtn = $('importProjBtn');
+        const zoomInBtn = $('zoomInBtn');
+        const zoomOutBtn = $('zoomOutBtn');
+        const zoomResetBtn = $('zoomResetBtn');
+        const trackAName = $('trackAName');
+        const trackBName = $('trackBName');
+
+        // Sync scroll
+        const syncScroll = (e) => {
+            const sl = e.target.scrollLeft;
+            if (e.target !== waveformWrapA) waveformWrapA.scrollLeft = sl;
+            if (e.target !== waveformWrapB) waveformWrapB.scrollLeft = sl;
+            if (e.target !== timelineRuler) timelineRuler.scrollLeft = sl;
+        };
+        waveformWrapA.addEventListener('scroll', syncScroll);
+        waveformWrapB.addEventListener('scroll', syncScroll);
+        timelineRuler.addEventListener('scroll', syncScroll);
+
+        // ─── Toasts ────────────────────────────────────────
+        function showToast(msg, type = 'info') {
+            const container = $('toastContainer');
+            const el = document.createElement('div');
+            el.className = `toast ${type}`;
+            el.textContent = msg;
+            container.appendChild(el);
+            setTimeout(() => el.remove(), 3500);
+        }
+
+        // ─── File selection (native OS dialog via backend) ─
+        async function pickFile(zone, nameEl, pathKey, filenameKey) {
+            zone.style.pointerEvents = 'none';
+            try {
+                const resp = await fetch('/pick-file', { method: 'POST' });
+                const data = await resp.json();
+                if (!resp.ok) {
+                    if (data.error !== 'No file selected.') showToast(data.error, 'error');
+                    return;
+                }
+                state[pathKey] = data.path;
+                state[filenameKey] = data.filename;
+                nameEl.textContent = data.filename;
+                zone.classList.add('has-file');
+                updateLoadBtn();
+            } catch (err) {
+                showToast('Failed to open file picker', 'error');
+            } finally {
+                zone.style.pointerEvents = '';
+            }
+        }
+
+        function updateLoadBtn() {
+            loadBtn.disabled = !(state.pathA && state.pathB);
+        }
+
+        dropZoneA.addEventListener('click', () => pickFile(dropZoneA, fileNameA, 'pathA', 'filenameA'));
+        dropZoneB.addEventListener('click', () => pickFile(dropZoneB, fileNameB, 'pathB', 'filenameB'));
+
+        // ─── Load & decode audio from local paths ──────────
+        loadBtn.addEventListener('click', async () => {
+            if (!state.pathA || !state.pathB) return;
+            loadBtn.disabled = true;
+            loadBtn.innerHTML = '<span class="spinner"></span> Loading audio...';
+
+            try {
+                state.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+                // Fetch audio from backend (served from local disk)
+                const [bufA, bufB] = await Promise.all([
+                    fetch(`/serve-audio?path=${encodeURIComponent(state.pathA)}`)
+                        .then(r => { if (!r.ok) throw new Error('Failed to load Track A'); return r.arrayBuffer(); })
+                        .then(ab => state.audioCtx.decodeAudioData(ab)),
+                    fetch(`/serve-audio?path=${encodeURIComponent(state.pathB)}`)
+                        .then(r => { if (!r.ok) throw new Error('Failed to load Track B'); return r.arrayBuffer(); })
+                        .then(ab => state.audioCtx.decodeAudioData(ab)),
+                ]);
+
+                state.bufferA = bufA;
+                state.bufferB = bufB;
+                state.duration = Math.max(bufA.duration, bufB.duration);
+
+                // Reset sections
+                state.markers = [];
+                state.sections = [{ start: 0, end: state.duration, volumeA: 1.0, volumeB: 1.0, cut: false }];
+
+                // Show editor
+                trackAName.textContent = state.filenameA;
+                trackBName.textContent = state.filenameB;
+                editorSection.classList.add('visible');
+
+                drawWaveforms();
+                drawRuler();
+                renderSections();
+                renderMarkers();
+
+                showToast('Tracks loaded successfully!', 'success');
+            } catch (err) {
+                showToast(err.message, 'error');
+            } finally {
+                loadBtn.disabled = false;
+                loadBtn.innerHTML = 'Load & Prepare Tracks';
+            }
+        });
+
+        // ─── Waveform drawing ──────────────────────────────
+        function drawWaveform(canvas, buffer, color) {
+            const ctx = canvas.getContext('2d');
+            const dpr = window.devicePixelRatio || 1;
+            const rect = canvas.parentElement.getBoundingClientRect();
+            canvas.width = rect.width * dpr;
+            canvas.height = rect.height * dpr;
+            ctx.scale(dpr, dpr);
+
+            const width = rect.width;
+            const height = rect.height;
+            const data = buffer.getChannelData(0);
+            const step = Math.ceil(data.length / width);
+            const mid = height / 2;
+
+            ctx.clearRect(0, 0, width, height);
+
+            // Draw center line
+            ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(0, mid);
+            ctx.lineTo(width, mid);
+            ctx.stroke();
+
+            // Draw waveform
+            ctx.fillStyle = color;
+            for (let i = 0; i < width; i++) {
+                let min = 1.0, max = -1.0;
+                for (let j = 0; j < step; j++) {
+                    const val = data[i * step + j];
+                    if (val !== undefined) {
+                        if (val < min) min = val;
+                        if (val > max) max = val;
+                    }
+                }
+                const y1 = (1 + min) * mid;
+                const y2 = (1 + max) * mid;
+                ctx.fillRect(i, y1, 1, Math.max(1, y2 - y1));
+            }
+        }
+
+        function drawWaveforms() {
+            if (state.bufferA) drawWaveform(waveformA, state.bufferA, 'rgba(34, 211, 238, 0.7)');
+            if (state.bufferB) drawWaveform(waveformB, state.bufferB, 'rgba(167, 139, 250, 0.7)');
+            drawSectionOverlays();
+        }
+
+        function drawSectionOverlays() {
+            // Remove old overlays
+            document.querySelectorAll('.section-overlay').forEach(el => el.remove());
+
+            state.sections.forEach((sec, i) => {
+                const startPct = (sec.start / state.duration) * 100;
+                const widthPct = ((sec.end - sec.start) / state.duration) * 100;
+
+                if (sec.cut) {
+                    // Cut overlay — same hatched pattern on both waveforms
+                    [innerA, innerB].forEach(wrap => {
+                        const ov = document.createElement('div');
+                        ov.className = 'section-overlay cut-overlay';
+                        ov.style.left = startPct + '%';
+                        ov.style.width = widthPct + '%';
+                        const badge = document.createElement('div');
+                        badge.className = 'vol-badge';
+                        badge.textContent = 'CUT';
+                        ov.appendChild(badge);
+                        wrap.appendChild(ov);
+                    });
+                    return;
+                }
+
+                // Track A overlay
+                const ovA = document.createElement('div');
+                ovA.className = 'section-overlay';
+                ovA.style.left = startPct + '%';
+                ovA.style.width = widthPct + '%';
+                ovA.style.background = sec.volumeA < 1
+                    ? `rgba(34, 211, 238, ${0.05 + (1 - sec.volumeA) * 0.15})`
+                    : 'transparent';
+                if (sec.volumeA < 1) {
+                    const badge = document.createElement('div');
+                    badge.className = 'vol-badge';
+                    badge.style.background = 'var(--track-a)';
+                    badge.textContent = Math.round(sec.volumeA * 100) + '%';
+                    ovA.appendChild(badge);
+                }
+                innerA.appendChild(ovA);
+
+                // Track B overlay
+                const ovB = document.createElement('div');
+                ovB.className = 'section-overlay';
+                ovB.style.left = startPct + '%';
+                ovB.style.width = widthPct + '%';
+                ovB.style.background = sec.volumeB < 1
+                    ? `rgba(167, 139, 250, ${0.05 + (1 - sec.volumeB) * 0.15})`
+                    : 'transparent';
+                if (sec.volumeB < 1) {
+                    const badge = document.createElement('div');
+                    badge.className = 'vol-badge';
+                    badge.style.background = 'var(--track-b)';
+                    badge.textContent = Math.round(sec.volumeB * 100) + '%';
+                    ovB.appendChild(badge);
+                }
+                innerB.appendChild(ovB);
+            });
+        }
+
+        // ─── Timeline ruler ────────────────────────────────
+        function drawRuler() {
+            const ctx = rulerCanvas.getContext('2d');
+            const dpr = window.devicePixelRatio || 1;
+            const rect = rulerCanvas.parentElement.getBoundingClientRect();
+            rulerCanvas.width = rect.width * dpr;
+            rulerCanvas.height = rect.height * dpr;
+            ctx.scale(dpr, dpr);
+
+            const width = rect.width;
+            const height = rect.height;
+            const dur = state.duration;
+
+            ctx.clearRect(0, 0, width, height);
+
+            // Time marks
+            const interval = dur > 300 ? 60 : dur > 60 ? 10 : dur > 20 ? 5 : 1;
+            ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+            ctx.fillStyle = 'rgba(255,255,255,0.35)';
+            ctx.font = '9px Inter, sans-serif';
+
+            for (let t = 0; t <= dur; t += interval) {
+                const x = (t / dur) * width;
+                ctx.beginPath();
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x, height);
+                ctx.stroke();
+                ctx.fillText(formatTime(t), x + 3, height - 4);
+            }
+
+            // Section boundaries
+            ctx.strokeStyle = 'rgba(244, 114, 182, 0.5)';
+            ctx.lineWidth = 1;
+            state.markers.forEach(m => {
+                const x = (m / dur) * width;
+                ctx.beginPath();
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x, height);
+                ctx.stroke();
+            });
+        }
+
+        function renderMarkers() {
+            // Remove old markers
+            document.querySelectorAll('.section-marker').forEach(el => el.remove());
+
+            state.markers.forEach((m, i) => {
+                const el = document.createElement('div');
+                el.className = 'section-marker';
+                el.style.left = ((m / state.duration) * 100) + '%';
+
+                const handle = document.createElement('div');
+                handle.className = 'marker-handle';
+                el.appendChild(handle);
+
+                // Drag to move
+                let dragging = false;
+                const onMouseDown = (e) => {
+                    e.preventDefault();
+                    dragging = true;
+                    document.addEventListener('mousemove', onMouseMove);
+                    document.addEventListener('mouseup', onMouseUp);
+                };
+                const onMouseMove = (e) => {
+                    if (!dragging) return;
+                    const rect = innerRuler.getBoundingClientRect();
+                    let pct = (e.clientX - rect.left) / rect.width;
+                    pct = Math.max(0.001, Math.min(0.999, pct));
+                    const newTime = pct * state.duration;
+                    state.markers[i] = newTime;
+                    state.markers.sort((a, b) => a - b);
+                    rebuildSections();
+                    renderMarkers();
+                    drawRuler();
+                    drawSectionOverlays();
+                    renderSections();
+                };
+                const onMouseUp = () => {
+                    dragging = false;
+                    document.removeEventListener('mousemove', onMouseMove);
+                    document.removeEventListener('mouseup', onMouseUp);
+                };
+                el.addEventListener('mousedown', onMouseDown);
+
+                // Double-click to delete
+                el.addEventListener('dblclick', (e) => {
+                    e.stopPropagation();
+                    state.markers.splice(i, 1);
+                    rebuildSections();
+                    renderMarkers();
+                    drawRuler();
+                    drawSectionOverlays();
+                    renderSections();
+                });
+
+                innerRuler.appendChild(el);
+            });
+        }
+
+        // ─── Seek by clicking waveform/ruler ───────────────
+        function seekFromClick(e, container) {
+            const rect = container.getBoundingClientRect();
+            const pct = (e.clientX - rect.left) / rect.width;
+            const time = pct * state.duration;
+            seekTo(time);
+        }
+
+        innerRuler.addEventListener('click', (e) => {
+            if (e.target.closest('.section-marker')) return;
+            seekFromClick(e, innerRuler);
+        });
+        innerA.addEventListener('click', (e) => seekFromClick(e, innerA));
+        innerB.addEventListener('click', (e) => seekFromClick(e, innerB));
+
+        // ─── Section management ────────────────────────────
+        function rebuildSections() {
+            const oldSections = state.sections;
+            const boundaries = [0, ...state.markers, state.duration];
+            const newSections = [];
+
+            for (let i = 0; i < boundaries.length - 1; i++) {
+                const start = boundaries[i];
+                const end = boundaries[i + 1];
+                // Try to find matching old section to preserve volumes
+                const oldMatch = oldSections.find(s =>
+                    Math.abs(s.start - start) < 0.01 && Math.abs(s.end - end) < 0.01
+                );
+                if (oldMatch) {
+                    newSections.push({ ...oldMatch });
+                } else {
+                    // Find the old section that contained this range's midpoint
+                    const mid = (start + end) / 2;
+                    const containing = oldSections.find(s => mid >= s.start && mid <= s.end);
+                    newSections.push({
+                        start, end,
+                        volumeA: containing ? containing.volumeA : 1.0,
+                        volumeB: containing ? containing.volumeB : 1.0,
+                        cut: containing ? containing.cut : false,
+                    });
+                }
+            }
+
+            state.sections = newSections;
+        }
+
+        function renderSections() {
+            sectionsList.innerHTML = '';
+            state.sections.forEach((sec, i) => {
+                const row = document.createElement('div');
+                row.className = 'section-row';
+                row.id = `section-row-${i}`;
+
+                if (sec.cut) row.classList.add('is-cut');
+
+                row.innerHTML = `
+                    <div class="section-time">${formatTime(sec.start)} – ${formatTime(sec.end)}</div>
+                    <button class="cut-toggle ${sec.cut ? 'cut' : ''}" data-idx="${i}" title="${sec.cut ? 'Restore this section' : 'Cut this section'}"></button>
+                    <div class="volume-control">
+                        <span class="vol-label a">A</span>
+                        <input type="range" class="slider-a" min="0" max="100" value="${Math.round(sec.volumeA * 100)}" data-idx="${i}" data-track="A">
+                        <span class="vol-value">${Math.round(sec.volumeA * 100)}%</span>
+                    </div>
+                    <div class="volume-control">
+                        <span class="vol-label b">B</span>
+                        <input type="range" class="slider-b" min="0" max="100" value="${Math.round(sec.volumeB * 100)}" data-idx="${i}" data-track="B">
+                        <span class="vol-value">${Math.round(sec.volumeB * 100)}%</span>
+                    </div>
+                    <button class="section-delete-btn" data-idx="${i}" title="Remove this marker">✕</button>
+                `;
+
+                sectionsList.appendChild(row);
+            });
+
+            // Slider events
+            sectionsList.querySelectorAll('input[type="range"]').forEach(slider => {
+                slider.addEventListener('input', (e) => {
+                    const idx = parseInt(e.target.dataset.idx);
+                    const track = e.target.dataset.track;
+                    const val = parseInt(e.target.value) / 100;
+                    if (track === 'A') state.sections[idx].volumeA = val;
+                    else state.sections[idx].volumeB = val;
+
+                    e.target.nextElementSibling.textContent = e.target.value + '%';
+                    drawSectionOverlays();
+                    updateGains();
+                });
+            });
+
+            // Cut toggle buttons
+            sectionsList.querySelectorAll('.cut-toggle').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    const idx = parseInt(e.target.dataset.idx);
+                    state.sections[idx].cut = !state.sections[idx].cut;
+                    drawSectionOverlays();
+                    renderSections();
+                    updateGains();
+                });
+            });
+
+            // Delete buttons (removes the marker, merging adjacent sections)
+            sectionsList.querySelectorAll('.section-delete-btn').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    const idx = parseInt(e.target.dataset.idx);
+                    if (idx > 0 && idx <= state.markers.length) {
+                        state.markers.splice(idx - 1, 1);
+                        rebuildSections();
+                        renderMarkers();
+                        drawRuler();
+                        drawSectionOverlays();
+                        renderSections();
+                    }
+                });
+            });
+        }
+
+        addMarkerBtn.addEventListener('click', () => {
+            const time = getCurrentTime();
+            if (time <= 0 || time >= state.duration) return;
+            // Don't add if too close to existing marker
+            if (state.markers.some(m => Math.abs(m - time) < 0.1)) {
+                showToast('Marker already exists near this position', 'error');
+                return;
+            }
+            state.markers.push(time);
+            state.markers.sort((a, b) => a - b);
+            rebuildSections();
+            renderMarkers();
+            drawRuler();
+            drawSectionOverlays();
+            renderSections();
+            showToast('Section marker added', 'success');
+        });
+
+        clearMarkersBtn.addEventListener('click', () => {
+            state.markers = [];
+            state.sections = [{ start: 0, end: state.duration, volumeA: 1.0, volumeB: 1.0, cut: false }];
+            renderMarkers();
+            drawRuler();
+            drawSectionOverlays();
+            renderSections();
+        });
+
+        // ─── Playback Engine (Skips cut sections) ─────────
+        let activeSources = [];
+
+        function play() {
+            if (state.playing) return;
+            if (!state.audioCtx) return;
+
+            const ctx = state.audioCtx;
+            if (ctx.state === 'suspended') ctx.resume();
+
+            state.gainA = ctx.createGain();
+            state.gainB = ctx.createGain();
+            state.gainA.connect(ctx.destination);
+            state.gainB.connect(ctx.destination);
+
+            state.startTime = ctx.currentTime - getLogicalTimeFromOriginal(state.pauseOffset);
+            state.playing = true;
+            playBtn.disabled = true;
+            pauseBtn.disabled = false;
+
+            // Schedule all kept segments
+            activeSources = [];
+            let logicalStart = 0; // accumulated playback time
+
+            state.sections.forEach(sec => {
+                if (sec.cut) return;
+                
+                const secDuration = sec.end - sec.start;
+                // If this section ends before our seek time, skip it entirely
+                if (logicalStart + secDuration <= getLogicalTimeFromOriginal(state.pauseOffset)) {
+                    logicalStart += secDuration;
+                    return;
+                }
+
+                // If our seek time is inside this section, calculate offset
+                let offset = 0;
+                let logicalPlayTime = logicalStart;
+                
+                const tLogical = getLogicalTimeFromOriginal(state.pauseOffset);
+                if (tLogical > logicalStart) {
+                    offset = tLogical - logicalStart;
+                    logicalPlayTime = tLogical;
+                }
+
+                const scheduledTime = state.startTime + logicalPlayTime;
+                
+                // Track A
+                const srcA = ctx.createBufferSource();
+                srcA.buffer = state.bufferA;
+                srcA.connect(state.gainA);
+                srcA.start(scheduledTime, sec.start + offset, secDuration - offset);
+                activeSources.push(srcA);
+
+                // Track B
+                const srcB = ctx.createBufferSource();
+                srcB.buffer = state.bufferB;
+                srcB.connect(state.gainB);
+                srcB.start(scheduledTime, sec.start + offset, secDuration - offset);
+                activeSources.push(srcB);
+
+                logicalStart += secDuration;
+            });
+
+            updateGains();
+            tick();
+
+            // Auto-stop at end of logical duration (total time minus cuts)
+            const totalLogicalDur = getLogicalTimeFromOriginal(state.duration);
+            const remaining = totalLogicalDur - getLogicalTimeFromOriginal(state.pauseOffset);
+            
+            if (activeSources.length > 0) {
+                const lastSrc = activeSources[activeSources.length - 1];
+                lastSrc.onended = () => {
+                    const currentLogical = ctx.currentTime - state.startTime;
+                    if (state.playing && currentLogical >= totalLogicalDur - 0.1) {
+                        stop();
+                    }
+                };
+            } else if (remaining <= 0) {
+                 stop();
+            }
+        }
+
+        function pause() {
+            if (!state.playing) return;
+            state.pauseOffset = getCurrentTime();
+            activeSources.forEach(src => src.stop());
+            activeSources = [];
+            state.playing = false;
+            playBtn.disabled = false;
+            pauseBtn.disabled = true;
+            cancelAnimationFrame(state.animFrame);
+        }
+
+        function stop() {
+            if (state.playing) {
+                activeSources.forEach(src => src.stop());
+                activeSources = [];
+            }
+            state.playing = false;
+            state.pauseOffset = 0;
+            playBtn.disabled = false;
+            pauseBtn.disabled = true;
+            cancelAnimationFrame(state.animFrame);
+            updatePlayheads(0);
+            updateTimeDisplay(0);
+            highlightActiveSection(-1);
+        }
+
+        function seekTo(time) {
+            time = Math.max(0, Math.min(state.duration, time));
+            const wasPlaying = state.playing;
+            if (wasPlaying) {
+                activeSources.forEach(src => src.stop());
+                activeSources = [];
+                state.playing = false;
+                cancelAnimationFrame(state.animFrame);
+            }
+            state.pauseOffset = time;
+            updatePlayheads(time);
+            updateTimeDisplay(time);
+            if (wasPlaying) play();
+        }
+
+        // Translates original timeline (0 to duration) -> logical timeline (minus cuts)
+        function getLogicalTimeFromOriginal(origTime) {
+            let logicalTime = 0;
+            for (const sec of state.sections) {
+                if (origTime > sec.end) {
+                    if (!sec.cut) logicalTime += (sec.end - sec.start);
+                } else if (origTime >= sec.start && origTime <= sec.end) {
+                    if (!sec.cut) logicalTime += (origTime - sec.start);
+                    break;
+                }
+            }
+            return logicalTime;
+        }
+
+        // Translates logical timeline (minus cuts) -> original timeline
+        function getOriginalTimeFromLogical(logTime) {
+            let accum = 0;
+            for (const sec of state.sections) {
+                if (sec.cut) continue;
+                const dur = sec.end - sec.start;
+                if (logTime > accum + dur) {
+                    accum += dur;
+                } else {
+                    return sec.start + (logTime - accum);
+                }
+            }
+            return state.duration;
+        }
+
+        function getCurrentTime() {
+            if (!state.playing) return state.pauseOffset;
+            const logTime = state.audioCtx.currentTime - state.startTime;
+            return getOriginalTimeFromLogical(logTime);
+        }
+
+        function updateGains() {
+            if (!state.gainA || !state.gainB || !state.playing) return;
+            const t = getCurrentTime();
+            const sec = state.sections.find(s => t >= s.start && t < s.end);
+            if (sec && !sec.cut) {
+                state.gainA.gain.setTargetAtTime(sec.volumeA, state.audioCtx.currentTime, 0.02);
+                state.gainB.gain.setTargetAtTime(sec.volumeB, state.audioCtx.currentTime, 0.02);
+            }
+        }
+
+        function tick() {
+            if (!state.playing) return;
+            let t = getCurrentTime();
+            
+            // If we land exactly in a cut section (due to precision), push forward to next kept section
+            const sec = state.sections.find(s => t >= s.start && t < s.end);
+            if (sec && sec.cut) {
+                t = sec.end; // jump to end of cut section
+            }
+
+            if (t >= state.duration) {
+                stop();
+                return;
+            }
+
+            updatePlayheads(t);
+            updateTimeDisplay(t);
+            updateGains();
+
+            const secIdx = state.sections.findIndex(s => t >= s.start && t < s.end);
+            highlightActiveSection(secIdx);
+
+            state.animFrame = requestAnimationFrame(tick);
+        }
+
+        function updatePlayheads(t) {
+            const pct = (t / state.duration) * 100;
+            playheadA.style.left = pct + '%';
+            playheadB.style.left = pct + '%';
+            playheadRuler.style.left = pct + '%';
+        }
+
+        function updateTimeDisplay(t) {
+            timeDisplay.textContent = `${formatTime(t)} / ${formatTime(state.duration)}`;
+        }
+
+        function highlightActiveSection(idx) {
+            document.querySelectorAll('.section-row').forEach((row, i) => {
+                row.classList.toggle('active-section', i === idx);
+            });
+        }
+
+        playBtn.addEventListener('click', play);
+        pauseBtn.addEventListener('click', pause);
+        stopBtn.addEventListener('click', stop);
+
+        // Keyboard shortcuts
+        document.addEventListener('keydown', (e) => {
+            if (e.target.tagName === 'INPUT') return;
+            if (e.code === 'Space') {
+                e.preventDefault();
+                state.playing ? pause() : play();
+            } else if (e.code === 'KeyM') {
+                addMarkerBtn.click();
+            }
+        });
+
+        // ─── Export Mix ────────────────────────────────────
+        exportBtn.addEventListener('click', async () => {
+            exportBtn.disabled = true;
+            exportStatus.innerHTML = '<span class="spinner"></span> Exporting...';
+
+            try {
+                const payload = {
+                    pathA: state.pathA,
+                    pathB: state.pathB,
+                    sections: state.sections,
+                };
+
+                const resp = await fetch('/export', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload),
+                });
+
+                if (!resp.ok) {
+                    const err = await resp.json();
+                    throw new Error(err.error || 'Export failed');
+                }
+
+                const blob = await resp.blob();
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'interview_mix.wav';
+                a.click();
+                URL.revokeObjectURL(url);
+
+                exportStatus.textContent = '✓ Download started!';
+                showToast('Export complete!', 'success');
+            } catch (err) {
+                exportStatus.textContent = '';
+                showToast(err.message, 'error');
+            } finally {
+                exportBtn.disabled = false;
+            }
+        });
+
+        // ─── Export & Import Project ─────────────────────────
+        exportProjBtn.addEventListener('click', () => {
+            if (!state.pathA || !state.pathB) {
+                showToast('Load tracks first to export a project.', 'error');
+                return;
+            }
+            const proj = {
+                pathA: state.pathA,
+                pathB: state.pathB,
+                filenameA: state.filenameA,
+                filenameB: state.filenameB,
+                markers: state.markers,
+                sections: state.sections,
+                zoom: state.zoom
+            };
+            const blob = new Blob([JSON.stringify(proj, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'interview_project.json';
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('Project exported!', 'success');
+        });
+
+        importProjBtn.addEventListener('click', () => {
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.accept = 'application/json';
+            input.onchange = async (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+                try {
+                    const text = await file.text();
+                    const proj = JSON.parse(text);
+
+                    // Restore state
+                    state.pathA = proj.pathA;
+                    state.pathB = proj.pathB;
+                    state.filenameA = proj.filenameA;
+                    state.filenameB = proj.filenameB;
+                    state.markers = proj.markers || [];
+                    state.sections = proj.sections || [];
+                    state.zoom = proj.zoom || 1.0;
+
+                    // Trigger load
+                    loadBtn.click();
+                } catch (err) {
+                    showToast('Failed to parse project file.', 'error');
+                }
+            };
+            input.click();
+        });
+
+        // ─── Zoom Controls ────────────────────────────────
+        function applyZoom() {
+            const pct = state.zoom * 100;
+            innerA.style.width = `${pct}%`;
+            innerB.style.width = `${pct}%`;
+            innerRuler.style.width = `${pct}%`;
+            // Redraw waveforms
+            drawWaveforms();
+            drawRuler();
+            renderMarkers();
+            
+            // Adjust playheads
+            const t = getCurrentTime();
+            updatePlayheads(t);
+        }
+
+        zoomInBtn.addEventListener('click', () => {
+            if (state.zoom < 10) {
+                state.zoom = state.zoom * 1.5;
+                applyZoom();
+            }
+        });
+        
+        zoomOutBtn.addEventListener('click', () => {
+            if (state.zoom > 1) {
+                state.zoom = Math.max(1, state.zoom / 1.5);
+                applyZoom();
+            }
+        });
+
+        zoomResetBtn.addEventListener('click', () => {
+            state.zoom = 1.0;
+            applyZoom();
+        });
+
+        // ─── Utilities ────────────────────────────────────
+        function formatTime(secs) {
+            const m = Math.floor(secs / 60);
+            const s = secs % 60;
+            return `${m}:${s < 10 ? '0' : ''}${s.toFixed(1)}`;
+        }
+
+        // Handle window resize
+        let resizeTimer;
+        window.addEventListener('resize', () => {
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(() => {
+                if (state.bufferA) {
+                    drawWaveforms();
+                    drawRuler();
+                    renderMarkers();
+                }
+            }, 150);
+        });
+
+    })();
+    </script>
+</body>
+</html>
